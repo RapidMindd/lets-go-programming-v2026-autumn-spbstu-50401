@@ -8,18 +8,18 @@ import (
 )
 
 func main() {
-	inCh := make(chan string, 1)
-	str := "hello"
-	inCh <- str
-	outCh := make(chan string, 1)
+	inCh := make(chan string, 3)
+	outCh := make(chan string, 3)
 	ctx := context.Background()
-	handlers.PrefixDecoratorFunc(ctx, inCh, outCh)
-	str = <-outCh
-	fmt.Println(str)
-	inCh <- str
-	handlers.PrefixDecoratorFunc(ctx, inCh, outCh)
-	fmt.Println(<-outCh)
-	inCh <- "no decorator" + str
-	err := handlers.PrefixDecoratorFunc(ctx, inCh, outCh)
-	fmt.Println(err)
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- handlers.PrefixDecoratorFunc(ctx, inCh, outCh)
+	}()
+	inCh <- "hello"
+	inCh <- "decorated: hi"
+	inCh <- "lalala no decorator lalala"
+	for range 2 {
+		fmt.Println(<-outCh)
+	}
+	fmt.Println(<-errCh)
 }
