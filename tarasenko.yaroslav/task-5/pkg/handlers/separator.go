@@ -5,11 +5,15 @@ import (
 	"errors"
 )
 
+var errEmptyOutputs = errors.New("empty output array")
+
 func SeparatorFunc(ctx context.Context, input chan string, outputs []chan string) error {
 	if len(outputs) == 0 {
-		return errors.New("empty output array")
+		return errEmptyOutputs
 	}
-	index := 0
+
+	outputIndex := 0
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -18,12 +22,13 @@ func SeparatorFunc(ctx context.Context, input chan string, outputs []chan string
 			if !ok {
 				return nil
 			}
+
 			select {
 			case <-ctx.Done():
 				return nil
-			case outputs[index] <- inputString:
-				index += 1
-				index %= len(outputs)
+			case outputs[outputIndex] <- inputString:
+				outputIndex += 1
+				outputIndex %= len(outputs)
 			}
 		}
 	}

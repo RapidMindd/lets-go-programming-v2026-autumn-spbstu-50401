@@ -6,6 +6,8 @@ import (
 	"strings"
 )
 
+var errDecorationRejected = errors.New("can't be decorated")
+
 func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan string) error {
 	for {
 		select {
@@ -15,12 +17,15 @@ func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan str
 			if !ok {
 				return nil
 			}
+
 			if strings.Contains(inputString, "no decorator") {
-				return errors.New("can't be decorated")
+				return errDecorationRejected
 			}
+
 			if !strings.HasPrefix(inputString, "decorated: ") {
 				inputString = "decorated: " + inputString
 			}
+
 			select {
 			case <-ctx.Done():
 				return nil

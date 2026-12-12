@@ -2,47 +2,55 @@ package main
 
 import (
 	"context"
-	"fmt"
+	"log"
+	"os"
 
 	"github.com/RapidMindd/lets-go-programming-v2026-autumn-spbstu-50401/tarasenko.yaroslav/task-5/pkg/conveyer"
 	"github.com/RapidMindd/lets-go-programming-v2026-autumn-spbstu-50401/tarasenko.yaroslav/task-5/pkg/handlers"
 )
 
 func main() {
-	c := conveyer.New(1)
-	c.RegisterSeparator(handlers.SeparatorFunc, "input", []string{"smth", "smth2"})
-	c.RegisterMultiplexer(handlers.MultiplexerFunc, []string{"decorated", "smth2"}, "output")
-	c.RegisterDecorator(handlers.PrefixDecoratorFunc, "smth", "decorated")
+	console := log.New(os.Stdout, "", 0)
+	demo := conveyer.New(1)
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	demo.RegisterSeparator(handlers.SeparatorFunc, "input", []string{"smth", "smth2"})
+	demo.RegisterMultiplexer(handlers.MultiplexerFunc, []string{"decorated", "smth2"}, "output")
+	demo.RegisterDecorator(handlers.PrefixDecoratorFunc, "smth", "decorated")
 
-	runErr := make(chan error, 1)
+	demoContext, stopDemo := context.WithCancel(context.Background())
+	defer stopDemo()
+
+	demoDone := make(chan error, 1)
+
 	go func() {
-		runErr <- c.Run(ctx)
+		demoDone <- demo.Run(demoContext)
 	}()
 
 	for _, input := range []string{"cute", "not so cute"} {
-		err := c.Send("input", input)
+		err := demo.Send("input", input)
 		if err != nil {
-			fmt.Println(err)
+			console.Println(err)
+
 			return
 		}
 
-		result, err := c.Recv("output")
+		received, err := demo.Recv("output")
 		if err != nil {
-			fmt.Println(err)
+			console.Println(err)
+
 			return
 		}
-		fmt.Println("Output:", result)
+
+		console.Println("Output:", received)
 	}
 
-	err := c.Send("input", "no decorator")
+	err := demo.Send("input", "no decorator")
 	if err != nil {
-		fmt.Println(err)
+		console.Println(err)
+
 		return
 	}
 
-	err = <-runErr
-	fmt.Println("Run error:", err)
+	err = <-demoDone
+	console.Println("Run error:", err)
 }

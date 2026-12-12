@@ -7,6 +7,12 @@ import (
 	"sync/atomic"
 )
 
+var (
+	errAlreadyStarted = errors.New("conveyer already started")
+	errUnknownChannel = errors.New("chan not found")
+	errStopped        = errors.New("conveyer stopped")
+)
+
 type Conveyer struct {
 	size     int
 	channels map[string]chan string
@@ -20,81 +26,89 @@ func New(size int) *Conveyer {
 	return &Conveyer{
 		size:     size,
 		channels: make(map[string]chan string),
+		handlers: nil,
 		stopped:  make(chan struct{}),
+		started:  atomic.Bool{},
+		sendMu:   sync.RWMutex{},
 	}
 }
 
 func (c *Conveyer) RegisterDecorator(
-	fn func(context.Context, chan string, chan string) error,
+	stage func(context.Context, chan string, chan string) error,
 	input string,
 	output string,
 ) {
-	inputChannel := c.getChannel(input)
-	outputChannel := c.getChannel(output)
+	incoming := c.getChannel(input)
+	outgoing := c.getChannel(output)
 	c.handlers = append(c.handlers, func(ctx context.Context) error {
-		return fn(ctx, inputChannel, outputChannel)
+		return stage(ctx, incoming, outgoing)
 	})
 }
 
 func (c *Conveyer) RegisterMultiplexer(
-	fn func(context.Context, []chan string, chan string) error,
+	stage func(context.Context, []chan string, chan string) error,
 	inputs []string,
 	output string,
 ) {
-	inputChannels := c.getChannels(inputs)
-	outputChannel := c.getChannel(output)
+	incoming := c.getChannels(inputs)
+	outgoing := c.getChannel(output)
 	c.handlers = append(c.handlers, func(ctx context.Context) error {
-		return fn(ctx, inputChannels, outputChannel)
+		return stage(ctx, incoming, outgoing)
 	})
 }
 
 func (c *Conveyer) RegisterSeparator(
-	fn func(context.Context, chan string, []chan string) error,
+	stage func(context.Context, chan string, []chan string) error,
 	input string,
 	outputs []string,
 ) {
-	inputChannel := c.getChannel(input)
-	outputChannels := c.getChannels(outputs)
+	incoming := c.getChannel(input)
+	outgoing := c.getChannels(outputs)
 	c.handlers = append(c.handlers, func(ctx context.Context) error {
-		return fn(ctx, inputChannel, outputChannels)
+		return stage(ctx, incoming, outgoing)
 	})
 }
 
 func (c *Conveyer) Run(ctx context.Context) error {
 	if !c.started.CompareAndSwap(false, true) {
-		return errors.New("conveyer already started")
+		return errAlreadyStarted
 	}
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	firstError := make(chan error, 1)
-	var workers sync.WaitGroup
-	for _, handler := range c.handlers {
-		workers.Add(1)
-		go func(handler func(context.Context) error) {
-			defer workers.Done()
-			err := handler(ctx)
+
+	stageFailure := make(chan error, 1)
+
+	var runningStages sync.WaitGroup
+
+	for _, stage := range c.handlers {
+		runningStages.Add(1)
+
+		go func(stage func(context.Context) error) {
+			defer runningStages.Done()
+
+			err := stage(ctx)
 			if err != nil {
 				select {
-				case firstError <- err:
+				case stageFailure <- err:
 					cancel()
 				default:
 				}
 			}
-		}(handler)
+		}(stage)
 	}
 
 	<-ctx.Done()
 	close(c.stopped)
-	workers.Wait()
+	runningStages.Wait()
 	c.sendMu.Lock()
-	for _, ch := range c.channels {
-		close(ch)
+	for _, registeredChannel := range c.channels {
+		close(registeredChannel)
 	}
 	c.sendMu.Unlock()
 
 	select {
-	case err := <-firstError:
+	case err := <-stageFailure:
 		return err
 	default:
 		return nil
@@ -102,45 +116,50 @@ func (c *Conveyer) Run(ctx context.Context) error {
 }
 
 func (c *Conveyer) Send(input string, data string) error {
-	ch, exists := c.channels[input]
+	selectedChannel, exists := c.channels[input]
 	if !exists {
-		return errors.New("chan not found")
+		return errUnknownChannel
 	}
+
 	c.sendMu.RLock()
 	defer c.sendMu.RUnlock()
+
 	select {
 	case <-c.stopped:
-		return errors.New("conveyer stopped")
+		return errStopped
 	default:
 	}
 
 	select {
 	case <-c.stopped:
-		return errors.New("conveyer stopped")
-	case ch <- data:
+		return errStopped
+	case selectedChannel <- data:
 		return nil
 	}
 }
 
 func (c *Conveyer) Recv(output string) (string, error) {
-	ch, exists := c.channels[output]
+	registeredChannel, exists := c.channels[output]
 	if !exists {
-		return "", errors.New("chan not found")
+		return "", errUnknownChannel
 	}
-	data, ok := <-ch
+
+	data, ok := <-registeredChannel
 	if !ok {
 		return "undefined", nil
 	}
+
 	return data, nil
 }
 
 func (c *Conveyer) getChannel(name string) chan string {
-	ch, exists := c.channels[name]
+	selectedChannel, exists := c.channels[name]
 	if !exists {
-		ch = make(chan string, c.size)
-		c.channels[name] = ch
+		selectedChannel = make(chan string, c.size)
+		c.channels[name] = selectedChannel
 	}
-	return ch
+
+	return selectedChannel
 }
 
 func (c *Conveyer) getChannels(names []string) []chan string {
@@ -148,5 +167,6 @@ func (c *Conveyer) getChannels(names []string) []chan string {
 	for index, name := range names {
 		channels[index] = c.getChannel(name)
 	}
+
 	return channels
 }
