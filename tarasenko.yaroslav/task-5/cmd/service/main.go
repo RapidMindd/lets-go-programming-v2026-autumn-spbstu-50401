@@ -22,4 +22,22 @@ func main() {
 		fmt.Println(<-outCh)
 	}
 	fmt.Println(<-errCh)
+
+	input := make(chan string, 3)
+	first := make(chan string, 2)
+	second := make(chan string, 2)
+
+	input <- "one"
+	input <- "two"
+	input <- "three"
+	close(input)
+
+	err := handlers.SeparatorFunc(ctx, input, []chan string{first, second})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	fmt.Println("First output:", <-first, <-first)
+	fmt.Println("Second output:", <-second)
 }
