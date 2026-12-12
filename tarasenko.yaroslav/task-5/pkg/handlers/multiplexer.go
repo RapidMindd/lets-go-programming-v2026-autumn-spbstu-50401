@@ -16,23 +16,29 @@ func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan stri
 			defer readers.Done()
 
 			for {
+				var (
+					incomingText string
+					okey         bool
+				)
+
 				select {
 				case <-ctx.Done():
 					return
-				case incomingText, ok := <-input:
-					if !ok {
-						return
-					}
+				case incomingText, okey = <-input:
+				}
 
-					if strings.Contains(incomingText, "no multiplexer") {
-						continue
-					}
+				if !okey {
+					return
+				}
 
-					select {
-					case <-ctx.Done():
-						return
-					case output <- incomingText:
-					}
+				if strings.Contains(incomingText, "no multiplexer") {
+					continue
+				}
+
+				select {
+				case <-ctx.Done():
+					return
+				case output <- incomingText:
 				}
 			}
 		}(input)
