@@ -30,6 +30,30 @@ func (c *Conveyer) RegisterDecorator(
 	})
 }
 
+func (c *Conveyer) RegisterMultiplexer(
+	fn func(context.Context, []chan string, chan string) error,
+	inputs []string,
+	output string,
+) {
+	inputChannels := c.getChannels(inputs)
+	outputChannel := c.getChannel(output)
+	c.handlers = append(c.handlers, func(ctx context.Context) error {
+		return fn(ctx, inputChannels, outputChannel)
+	})
+}
+
+func (c *Conveyer) RegisterSeparator(
+	fn func(context.Context, chan string, []chan string) error,
+	input string,
+	outputs []string,
+) {
+	inputChannel := c.getChannel(input)
+	outputChannels := c.getChannels(outputs)
+	c.handlers = append(c.handlers, func(ctx context.Context) error {
+		return fn(ctx, inputChannel, outputChannels)
+	})
+}
+
 func (c *Conveyer) Send(input string, data string) error {
 	ch, exists := c.channels[input]
 	if !exists {
@@ -58,4 +82,12 @@ func (c *Conveyer) getChannel(name string) chan string {
 		c.channels[name] = ch
 	}
 	return ch
+}
+
+func (c *Conveyer) getChannels(names []string) []chan string {
+	channels := make([]chan string, len(names))
+	for index, name := range names {
+		channels[index] = c.getChannel(name)
+	}
+	return channels
 }
