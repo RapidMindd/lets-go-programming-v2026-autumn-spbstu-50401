@@ -26,18 +26,31 @@ func main() {
 	input := make(chan string, 3)
 	first := make(chan string, 2)
 	second := make(chan string, 2)
-
 	input <- "one"
 	input <- "two"
 	input <- "three"
 	close(input)
-
 	err := handlers.SeparatorFunc(ctx, input, []chan string{first, second})
 	if err != nil {
 		fmt.Println(err)
 		return
 	}
-
 	fmt.Println("First output:", <-first, <-first)
 	fmt.Println("Second output:", <-second)
+
+	first <- "one"
+	second <- "two"
+	second <- "no multiplexer"
+	close(first)
+	close(second)
+	merged := make(chan string, 3)
+	err = handlers.MultiplexerFunc(ctx, []chan string{first, second}, merged)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	close(merged)
+	for value := range merged {
+		fmt.Println(value)
+	}
 }
