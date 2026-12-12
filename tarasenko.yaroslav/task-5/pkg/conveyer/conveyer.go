@@ -1,6 +1,9 @@
 package conveyer
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 type Conveyer struct {
 	size     int
@@ -25,6 +28,27 @@ func (c *Conveyer) RegisterDecorator(
 	c.handlers = append(c.handlers, func(ctx context.Context) error {
 		return fn(ctx, inputChannel, outputChannel)
 	})
+}
+
+func (c *Conveyer) Send(input string, data string) error {
+	ch, exists := c.channels[input]
+	if !exists {
+		return errors.New("chan not found")
+	}
+	ch <- data
+	return nil
+}
+
+func (c *Conveyer) Recv(output string) (string, error) {
+	ch, exists := c.channels[output]
+	if !exists {
+		return "", errors.New("chan not found")
+	}
+	data, ok := <-ch
+	if !ok {
+		return "undefined", nil
+	}
+	return data, nil
 }
 
 func (c *Conveyer) getChannel(name string) chan string {
